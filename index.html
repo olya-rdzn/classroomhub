@@ -33,7 +33,7 @@ details{margin:6px 0}summary{cursor:pointer;color:var(--b);font-weight:600}
 /* student, mobile first */
 .pad{padding:16px 16px calc(100px + env(safe-area-inset-bottom));max-width:560px;margin:auto}
 .bottom{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid var(--l);padding-bottom:env(safe-area-inset-bottom);z-index:5}
-.bottom button{flex:1;border:0;background:none;padding:9px 2px 8px;font-size:11px;color:var(--m);display:flex;flex-direction:column;align-items:center;gap:2px;min-height:58px}
+.bottom button{flex:1;border:0;background:none;padding:9px 2px 8px;font-size:12px;color:var(--m);display:flex;flex-direction:column;align-items:center;gap:2px;min-height:58px}
 .bottom button span{font-size:22px;line-height:1}.bottom button.on{color:var(--b);font-weight:700;background:var(--t)}
 .send{width:100%;min-height:54px;font-size:17px;margin-top:8px}
 .rate button{display:flex;align-items:center;gap:14px;width:100%;min-height:58px;margin:0 0 10px;padding:0 16px;border:1px solid var(--l);border-radius:14px;background:#fff;font-size:17px;text-align:left}
@@ -51,6 +51,8 @@ details{margin:6px 0}summary{cursor:pointer;color:var(--b);font-weight:600}
 const sb=supabase.createClient('https://lxkalpglmelzggkiazfw.supabase.co','eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx4a2FscGdsbWVsemdna2lhemZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMTE1NzMsImV4cCI6MjEwOTg4NzU3M30.NILzEMAQAO_8j9AE4YQrhuUOqh3ZQ-CiEeeNA7sdEJQ');
 const $=s=>document.querySelector(s),app=$('#app'),act={};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pg=async q=>{const out=[];for(let i=0;;i+=1000){const {data,error}=await q().range(i,i+999);if(error||!data)break;out.push(...data);if(data.length<1000)break}return out};
+const COLS='id,session_id,tool,body,body2,topic,rating,created_at';
 const T={question:['Question wall','Ask anything about the lesson.'],exit:['Exit ticket','Two quick answers before you leave.'],feedback:['Feedback box','Comments on pace or materials, or anything to revisit later.'],confidence:['Confidence meter','How well do you understand today’s lesson?']};
 const SH={question:['💬','Ask'],exit:['🎫','Exit'],feedback:['📝','Feedback'],confidence:['📊','Rate']};
 const code=new URLSearchParams(location.search).get('c');
@@ -63,33 +65,46 @@ async function student(){
  const get=async()=>(await sb.rpc('hub_get_session',{p_code:code})).data;
  let s=await get();
  if(!s){app.innerHTML='<header><b>ClassroomHub</b></header><main class="pad"><p class="mute">No lesson is live right now. Please check back during class.</p></main>';return}
- let tool,msg='',my=0;
+ let tool,msg='',ended=false,my=0;
+ const rk='hubr'+s.id;try{my=+localStorage.getItem(rk)||0}catch(e){}
  const tools=()=>Object.keys(T).filter(t=>s.tools.includes(t));
  tool=tools()[0];
  async function loadWall(){const w=$('#wall');if(!w)return;const {data}=await sb.rpc('hub_questions',{p_session:s.id,p_client:cid});
-  if(!$('#wall'))return;$('#wall').innerHTML=(data||[]).map(q=>`<div class="q"><span class="qt">${esc(q.body)}</span><button data-a="vote" data-v="${q.id}" class="${q.mine?'on':''}">▲ ${q.votes}</button></div>`).join('')||'<p class="mute">No questions yet.</p>'}
- const draw=()=>{
+  if(!$('#wall'))return;$('#wall').innerHTML=(data||[]).map(q=>`<div class="q"><span class="qt">${esc(q.body)}</span><button data-a="vote" data-v="${q.id}" class="${q.mine?'on':''}" aria-label="Upvote (${q.votes})" aria-pressed="${!!q.mine}">▲ ${q.votes}</button></div>`).join('')||'<p class="mute">No questions yet.</p>'}
+ const draw=(clear)=>{
+  const keep=clear?{}:{a:$('#a')?.value,b:$('#b')?.value};
   const ts=tools();if(!ts.includes(tool))tool=ts[0];
   if(!tool){app.innerHTML='<header><b>'+esc(s.course)+'</b></header><main class="pad"><p class="mute">No activities are open right now.</p></main>';return}
-  const f={exit:'<label>Main thing I learned</label><textarea id="a"></textarea><label>What is still unclear</label><textarea id="b"></textarea>',
+  const f={exit:'<label for="a">Main thing I learned</label><textarea id="a" maxlength="1000"></textarea><label for="b">What is still unclear</label><textarea id="b" maxlength="1000"></textarea>',
    confidence:'<div class="rate">'+[1,2,3,4,5].map(n=>`<button data-a="rate" data-v="${n}" class="${my==n?'on':''}"><b>${n}</b>${['Lost','Shaky','OK','Good','Got it'][n-1]}</button>`).join('')+'</div>'
-  }[tool]||'<textarea id="a" placeholder="Type here…"></textarea>';
+  }[tool]||'<textarea id="a" maxlength="1000" aria-label="Your message" placeholder="Type here…"></textarea>';
   app.innerHTML=`<header><b>${esc(s.course)}</b><span class="grow"></span><small>${esc(s.lesson)}</small></header>
   <main class="pad"><h2>${T[tool][0]}</h2><p class="mute">${T[tool][1]}</p>
   ${s.accepting?(tool==='confidence'?f+'<p class="small mute">Tap another number to change your rating.</p>':`${f}<button class="btn send" data-a="send">Send anonymously</button>`):'<p class="mute">Submissions are closed.</p>'}
   <p class="${msg.startsWith('Sent')?'ok':'err'}">${msg}</p>
   ${tool==='question'&&s.share?'<h3>Questions from the class — tap ▲ to upvote</h3><div id="wall"></div>':''}
   <p class="small mute">Anonymous: no name or account needed.</p></main>
-  <div class="bottom">${ts.map(t=>`<button data-a="tab" data-v="${t}" class="${t===tool?'on':''}"><span>${SH[t][0]}</span>${SH[t][1]}</button>`).join('')}</div>`;
+  <div class="bottom">${ts.map(t=>`<button data-a="tab" data-v="${t}" class="${t===tool?'on':''}"><span aria-hidden="true">${SH[t][0]}</span>${SH[t][1]}</button>`).join('')}</div>`;
+  if(keep.a!=null&&$('#a'))$('#a').value=keep.a;if(keep.b!=null&&$('#b'))$('#b').value=keep.b;
   loadWall()};
- const sub=async o=>{const {error}=await sb.rpc('hub_submit',{p_session:s.id,p_tool:tool,p_body:o.a||null,p_body2:o.b||null,p_topic:o.tp||null,p_rating:o.r||null,p_client:cid});const E={too_fast:'Please wait a few seconds before sending again.',tool_limit:'You have reached the limit for this activity.',rate_limit:'Many people are sending right now. Try again in a moment.',session_full:'This session has reached its limit.',empty:'Please write something first.'};
-  msg=error?(E[Object.keys(E).find(k=>(error.message||'').includes(k))]||'Could not send. Submissions may be closed.'):'Sent ✓';draw()};
- act.tab=async v=>{tool=v;msg='';s=(await get())||s;draw()};
- act.rate=v=>{my=+v;sub({r:+v})};
- act.send=()=>{const g=i=>($('#'+i)?.value||'').trim(),a=g('a'),b=g('b');if(a||b)sub({a,b,tp:g('tp')})};
+ const sub=async o=>{const {error}=await sb.rpc('hub_submit',{p_session:s.id,p_tool:tool,p_body:o.a||null,p_body2:o.b||null,p_topic:null,p_rating:o.r||null,p_client:cid});const E={too_fast:'Please wait a few seconds before sending again.',tool_limit:'You have reached the limit for this activity.',rate_limit:'Many people are sending right now. Try again in a moment.',session_full:'This session has reached its limit.',empty:'Please write something first.',closed:'Submissions are closed right now.',bad_client:'Something went wrong with your device ID. Reload the page.',bad_rating:'Please pick a rating from 1 to 5.'};
+  if(!error)o.ok?.();
+  msg=error?(E[Object.keys(E).find(k=>(error.message||'').includes(k))]||'Could not send. Submissions may be closed.'):'Sent ✓';draw(!error)};
+ act.tab=async v=>{tool=v;msg='';s=(await get())||s;draw(true)};
+ act.rate=v=>sub({r:+v,ok:()=>{my=+v;try{localStorage.setItem(rk,my)}catch(e){}}});
+ act.send=()=>{const g=i=>($('#'+i)?.value||'').trim(),a=g('a'),b=g('b');if(a||b)sub({a,b})};
  act.vote=async v=>{await sb.rpc('hub_vote',{p_entry:v,p_client:cid});loadWall()};
  setInterval(loadWall,8000);
- draw();
+ setInterval(async()=>{
+  const r=await sb.rpc('hub_get_session',{p_code:code}).catch(()=>({error:1}));
+  if(r.error)return;
+  const n=r.data;
+  if(!n){if(!ended){ended=true;app.innerHTML='<header><b>'+esc(s.course)+'</b></header><main class="pad"><p class="mute">This session has ended. Thank you!</p></main>'}return}
+  if(n.id!==s.id){location.reload();return}
+  const changed=ended||n.accepting!==s.accepting||JSON.stringify(n.tools)!==JSON.stringify(s.tools)||n.share!==s.share;
+  const was=ended;s=n;ended=false;if(changed)draw(was)
+ },10000);
+ draw(true);
 }
 
 /* ---------- Instructor ---------- */
@@ -118,16 +133,16 @@ async function load(){
   st.lessons=l.data||[];st.sessions=s.data||[];st.sess=st.sessions.find(x=>x.active)||null;
   if(!st.sessions.find(x=>x.id===st.view))st.view=null;
   const ids=st.sessions.map(x=>x.id);
-  if(ids.length)st.all=(await sb.from('hub-entries').select('session_id,tool,rating,body2').in('session_id',ids)).data||[];
+  if(ids.length)st.all=await pg(()=>sb.from('hub-entries').select('id,session_id,tool,rating,body2').in('session_id',ids).order('created_at').order('id'));
  }
  await loadEntries(false);render();
  if(!st.ch)st.ch=sb.channel('hub').on('postgres_changes',{event:'*',schema:'public',table:'hub-entries'},()=>loadEntries()).on('postgres_changes',{event:'*',schema:'public',table:'hub-votes'},()=>loadEntries()).subscribe();
 }
 async function loadEntries(r=true){
  const s=cur();st.entries=[];st.votes={};
- if(s){st.entries=(await sb.from('hub-entries').select('*').eq('session_id',s.id).order('created_at',{ascending:false})).data||[];
+ if(s){st.entries=await pg(()=>sb.from('hub-entries').select(COLS).eq('session_id',s.id).order('created_at',{ascending:false}).order('id'));
   const qs=st.entries.filter(e=>e.tool==='question').map(e=>e.id);
-  if(qs.length)((await sb.from('hub-votes').select('entry_id').in('entry_id',qs)).data||[]).forEach(v=>st.votes[v.entry_id]=(st.votes[v.entry_id]||0)+1);}
+  if(qs.length)(await pg(()=>sb.from('hub-votes').select('entry_id').in('entry_id',qs).order('entry_id'))).forEach(v=>st.votes[v.entry_id]=(st.votes[v.entry_id]||0)+1);}
  if(r&&!document.activeElement?.matches('input,textarea'))render();
 }
 const nb=(id,n,k)=>`<button data-a="tool" data-v="${id}" class="${st.tool===id?'on':''}">${n}${k!=null?`<i>${k}</i>`:''}</button>`;
@@ -205,8 +220,8 @@ act.del=async v=>{await sb.from('hub-entries').delete().eq('id',v);loadEntries()
 act.clr=async()=>{const s=cur();if(s&&confirm('Clear all '+T[st.tool][0]+' entries for this session?')){await sb.from('hub-entries').delete().eq('session_id',s.id).eq('tool',st.tool);loadEntries()}};
 act.csv=async v=>{
  const ids=v==='c'?st.sessions.map(s=>s.id):[v];if(!ids.length)return;
- const {data}=await sb.from('hub-entries').select('*').in('session_id',ids).order('created_at');
- const sm=Object.fromEntries(st.sessions.map(s=>[s.id,s])),cn=st.courses.find(c=>c.id===st.cid).name,q=x=>'"'+String(x??'').replace(/"/g,'""')+'"';
+ const data=await pg(()=>sb.from('hub-entries').select(COLS).in('session_id',ids).order('created_at').order('id'));
+ const sm=Object.fromEntries(st.sessions.map(s=>[s.id,s])),cn=st.courses.find(c=>c.id===st.cid).name,q=x=>{let t=String(x??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const rows=[['course','lesson','date','tool','text','text2','topic','rating'],...(data||[]).map(e=>[cn,ltitle(sm[e.session_id]),e.created_at,e.tool,e.body,e.body2,e.topic,e.rating])];
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
  a.download='classroomhub-'+(v==='c'?'course':'session')+'.csv';a.click();
